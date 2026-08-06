@@ -237,3 +237,32 @@ Prompt 或风险约束的问题。改进必须产生新版本并接受同口径�
 - **端到端测试**：CLI 发起研究直至保存推荐，再执行复盘。
 
 核心领域覆盖率设定门槛，但不以单一覆盖率数字替代边界值、异常路径和行为断言。
+
+## 12. M2 数据源端口与适配器边界
+
+M2 将外部行情访问固定为端口与适配器模式：
+
+```text
+application / future services
+        ↓
+MarketDataProvider Protocol
+        ↓
+AkshareMarketDataProvider
+        ↓
+AKShare
+        ↓
+DailyBar / MarketSnapshot / Security
+```
+
+`MarketDataProvider` 只描述业务需要的能力：列出证券、读取指定证券日线、读取单只证券快照。端口返回不可变 tuple 和领域对象，不导入 AKShare、pandas、NumPy，也不包含缓存、重试、数据库或分页策略。
+
+AKShare 是可替换 Adapter。`AkshareClient` 只封装原始 SDK 调用并返回 DataFrame；`mapper.py` 负责中文字段、日期、数值和 A 股市场代码映射；`provider.py` 负责注入带时区的观察时间、校验日期范围、排序、重复交易日检测和快照唯一性检测。AKShare 接口和字段可能变化，变化影响应限制在适配器及其测试 fixture 内。
+
+异常边界如下：
+
+- 领域对象自身不变量失败仍由 `DomainError` 表示；
+- 上游接口不可用转换为 `MarketDataUnavailableError`；
+- 字段缺失、空值、无法识别市场、重复数据或无法映射为领域对象转换为 `MarketDataMappingError`；
+- 第三方异常不得直接泄漏，适配器使用 `raise ... from exc` 保留原始异常链。
+
+单元测试必须离线运行，使用 Fake Client 或手工构造的 DataFrame-like 数据，不访问真实网络。生产研究前必须执行数据质量校验；当前 AKShare 适配器不提供商业级实时数据保证，也不作为自动交易依据。

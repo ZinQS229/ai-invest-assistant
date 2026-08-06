@@ -238,3 +238,34 @@ Settings
 - 公共 API 需类型标注和简明 Docstring；
 - 提交应保持单一目的，同时包含相应测试与文档；
 - 架构边界或技术方向变更通过 `docs/adr/` 记录决策、替代方案和影响。
+
+## 10. M2 市场数据端口与 AKShare 适配器
+
+Milestone M2 在现有 `src` layout 下新增最小端口与适配器结构：
+
+```text
+src/ai_invest_assistant/
+├── ports/
+│   ├── __init__.py
+│   └── market_data.py
+└── adapters/
+    ├── __init__.py
+    └── akshare/
+        ├── __init__.py
+        ├── client.py
+        ├── errors.py
+        ├── mapper.py
+        └── provider.py
+
+tests/
+├── ports/
+│   └── test_market_data.py
+└── adapters/
+    └── akshare/
+        ├── test_mapper.py
+        └── test_provider.py
+```
+
+`ports.market_data.MarketDataProvider` 是应用层与未来服务唯一依赖的行情能力边界，返回 `Security`、`DailyBar`、`MarketSnapshot` 等领域对象，不返回 DataFrame、中文字段名或原始字典。`adapters.akshare` 是当前 AKShare 实现，AKShare DataFrame 只允许存在于该适配器内部和离线测试 Fake 中。
+
+M2 不包含数据库、Repository、技术指标、筛选策略、AI 分析、Web、Agent、调度、缓存、回测或自动交易。
