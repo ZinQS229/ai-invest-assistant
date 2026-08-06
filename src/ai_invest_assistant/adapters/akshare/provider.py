@@ -10,6 +10,8 @@ from ai_invest_assistant.ports import MarketDataProvider
 from .client import AkshareClient
 from .errors import MarketDataMappingError, MarketDataUnavailableError
 from .mapper import (
+    FIELD_CODE,
+    FIELD_SECURITY_CODE,
     adjustment_to_akshare,
     map_daily_bar_row,
     map_market_snapshot_row,
@@ -127,7 +129,7 @@ def _record_from_object(record: object) -> Mapping[str, Any]:
 
 
 def _row_code(row: Mapping[str, Any]) -> str | None:
-    value = row.get("代码", row.get("证券代码"))
+    value = row.get(FIELD_CODE, row.get(FIELD_SECURITY_CODE))
     if value is None:
         return None
     code = str(value).strip()

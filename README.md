@@ -53,6 +53,46 @@ mypy src tests
 pytest
 ```
 
+## 最小筛选运行
+
+安装项目后可以运行全市场筛选 CLI。该命令会访问 AKShare，并将候选结果写入 CSV：
+
+```bash
+ai-invest-screen --top-n 20 --output output/screening.csv
+```
+
+也可以指定日期范围：
+
+```bash
+ai-invest-screen \
+  --start-date 2026-01-01 \
+  --end-date 2026-08-06 \
+  --top-n 20 \
+  --output output/screening_2026-08-06.csv
+```
+
+输出 CSV 使用 UTF-8 with BOM，便于 Windows Excel 打开。该工具仅用于研究筛选，不包含 AI 分析、回测或自动交易。
+
+手工验证时可以先限制扫描数量，避免直接全量请求：
+
+```bash
+ai-invest-screen --limit 5 --top-n 5 --output output/screening_sample.csv
+```
+
+若要测试链路并强制输出候选行，可降低最低分数阈值；若网络较慢，可使用有限并发：
+
+```bash
+ai-invest-screen --limit 100 --top-n 50 --minimum-score 0 --workers 4 --output output/screening_100.csv
+```
+
+未指定 `--start-date` 时，CLI 会按 `--end-date` 和 `--history-days` 自动回看历史区间。单只证券没有日线数据时会被跳过并打印跳过明细，不会计为任务失败。
+
+如果证券列表接口不可用，也可以跳过全市场列表，直接指定少量股票测试历史日线和筛选流程：
+
+```bash
+ai-invest-screen --symbols 600519.SH,000001.SZ --top-n 2 --minimum-score 0 --output output/screening_symbols.csv
+```
+
 ## 免责声明
 
 本项目及其未来生成的任何报告、评分或交易计划仅用于学习与投资研究，不构成投资建议、

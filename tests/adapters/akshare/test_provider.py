@@ -12,6 +12,20 @@ from ai_invest_assistant.adapters.akshare.errors import (
     MarketDataMappingError,
     MarketDataUnavailableError,
 )
+from ai_invest_assistant.adapters.akshare.mapper import (
+    FIELD_CHANGE_PERCENT,
+    FIELD_CLOSE,
+    FIELD_CODE,
+    FIELD_DATE,
+    FIELD_HIGH,
+    FIELD_LATEST_PRICE,
+    FIELD_LOW,
+    FIELD_NAME,
+    FIELD_OPEN,
+    FIELD_PREVIOUS_CLOSE,
+    FIELD_TURNOVER,
+    FIELD_VOLUME,
+)
 from ai_invest_assistant.adapters.akshare.provider import AkshareMarketDataProvider
 from ai_invest_assistant.domain import Adjustment, Market, SecurityId
 
@@ -28,6 +42,14 @@ class FakeFrame:
     def to_dict(self, orient: str) -> list[dict[str, object]]:
         assert orient == "records"
         return self.records
+
+    def rename(self, *, columns: dict[str, str]) -> "FakeFrame":
+        return FakeFrame(
+            [
+                {columns.get(key, key): value for key, value in record.items()}
+                for record in self.records
+            ]
+        )
 
 
 class FakeClient:
@@ -69,25 +91,25 @@ def make_provider(client: FakeClient) -> AkshareMarketDataProvider:
 
 def daily_row(trade_date: str) -> dict[str, object]:
     return {
-        "日期": trade_date,
-        "开盘": "10.10",
-        "最高": "11.00",
-        "最低": "9.90",
-        "收盘": "10.50",
-        "昨收": "10.00",
-        "成交量": "1000",
-        "成交额": "10500.50",
+        FIELD_DATE: trade_date,
+        FIELD_OPEN: "10.10",
+        FIELD_HIGH: "11.00",
+        FIELD_LOW: "9.90",
+        FIELD_CLOSE: "10.50",
+        FIELD_PREVIOUS_CLOSE: "10.00",
+        FIELD_VOLUME: "1000",
+        FIELD_TURNOVER: "10500.50",
     }
 
 
 def snapshot_row(code: str = "600519") -> dict[str, object]:
     return {
-        "代码": code,
-        "名称": "贵州茅台",
-        "最新价": "10.50",
-        "涨跌幅": "1.25",
-        "成交量": "1000",
-        "成交额": "10500.50",
+        FIELD_CODE: code,
+        FIELD_NAME: "Kweichow Moutai",
+        FIELD_LATEST_PRICE: "10.50",
+        FIELD_CHANGE_PERCENT: "1.25",
+        FIELD_VOLUME: "1000",
+        FIELD_TURNOVER: "10500.50",
     }
 
 
@@ -98,7 +120,10 @@ def test_client_converts_upstream_exception_to_unavailable(monkeypatch: pytest.M
     monkeypatch.setitem(
         __import__("sys").modules,
         "akshare",
-        SimpleNamespace(stock_zh_a_spot_em=raise_upstream),
+        SimpleNamespace(
+            stock_zh_a_spot_em=raise_upstream,
+            stock_info_a_code_name=raise_upstream,
+        ),
     )
 
     with pytest.raises(MarketDataUnavailableError) as exc_info:
@@ -107,12 +132,88 @@ def test_client_converts_upstream_exception_to_unavailable(monkeypatch: pytest.M
     assert isinstance(exc_info.value.__cause__, RuntimeError)
 
 
+def test_client_falls_back_to_code_name_security_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def raise_upstream() -> None:
+        raise RuntimeError("eastmoney unavailable")
+
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "akshare",
+        SimpleNamespace(
+            stock_zh_a_spot_em=raise_upstream,
+            stock_info_a_code_name=lambda: FakeFrame(
+                [{"code": "600519", "name": "Kweichow Moutai"}]
+            ),
+        ),
+    )
+
+    records = AkshareClient().stock_a_spot().to_dict("records")
+
+    assert records == [{FIELD_CODE: "600519", FIELD_NAME: "Kweichow Moutai"}]
+
+
+def test_client_falls_back_to_tx_daily_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, str]] = []
+
+    def raise_upstream(**_: object) -> None:
+        raise RuntimeError("eastmoney unavailable")
+
+    def stock_zh_a_hist_tx(**kwargs: str) -> FakeFrame:
+        calls.append(kwargs)
+        return FakeFrame(
+            [
+                {
+                    "date": "2026-08-05",
+                    "open": "10.10",
+                    "high": "11.00",
+                    "low": "9.90",
+                    "close": "10.50",
+                    "volume": "1000",
+                    "amount": "10500.50",
+                }
+            ]
+        )
+
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "akshare",
+        SimpleNamespace(
+            stock_zh_a_hist=raise_upstream,
+            stock_zh_a_hist_tx=stock_zh_a_hist_tx,
+        ),
+    )
+
+    records = (
+        AkshareClient()
+        .stock_a_daily(
+            symbol="600519",
+            start_date="20260805",
+            end_date="20260806",
+            adjustment="",
+        )
+        .to_dict("records")
+    )
+
+    assert calls == [
+        {
+            "symbol": "sh600519",
+            "start_date": "20260805",
+            "end_date": "20260806",
+            "adjust": "",
+        }
+    ]
+    assert records[0][FIELD_DATE] == "2026-08-05"
+    assert records[0][FIELD_TURNOVER] == "10500.50"
+
+
 def test_list_securities_maps_and_sorts_strictly() -> None:
     provider = make_provider(
         FakeClient(
             spot_records=[
-                {"代码": "000001", "名称": "平安银行"},
-                {"代码": "600519", "名称": "贵州茅台"},
+                {FIELD_CODE: "000001", FIELD_NAME: "Ping An Bank"},
+                {FIELD_CODE: "600519", FIELD_NAME: "Kweichow Moutai"},
             ]
         )
     )
@@ -123,7 +224,7 @@ def test_list_securities_maps_and_sorts_strictly() -> None:
 
 
 def test_list_securities_rejects_invalid_row() -> None:
-    provider = make_provider(FakeClient(spot_records=[{"代码": "200001", "名称": "未知"}]))
+    provider = make_provider(FakeClient(spot_records=[{FIELD_CODE: "200001", FIELD_NAME: "Bad"}]))
 
     with pytest.raises(MarketDataMappingError):
         provider.list_securities()

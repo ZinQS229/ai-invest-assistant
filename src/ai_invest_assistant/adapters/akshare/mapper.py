@@ -27,6 +27,20 @@ _ADJUSTMENT_MAP = {
     Adjustment.BACKWARD: "hfq",
 }
 
+FIELD_CODE = "\u4ee3\u7801"
+FIELD_SECURITY_CODE = "\u8bc1\u5238\u4ee3\u7801"
+FIELD_NAME = "\u540d\u79f0"
+FIELD_DATE = "\u65e5\u671f"
+FIELD_OPEN = "\u5f00\u76d8"
+FIELD_HIGH = "\u6700\u9ad8"
+FIELD_LOW = "\u6700\u4f4e"
+FIELD_CLOSE = "\u6536\u76d8"
+FIELD_PREVIOUS_CLOSE = "\u6628\u6536"
+FIELD_LATEST_PRICE = "\u6700\u65b0\u4ef7"
+FIELD_CHANGE_PERCENT = "\u6da8\u8dcc\u5e45"
+FIELD_VOLUME = "\u6210\u4ea4\u91cf"
+FIELD_TURNOVER = "\u6210\u4ea4\u989d"
+
 
 def adjustment_to_akshare(adjustment: Adjustment) -> str:
     """Map the domain adjustment enum to AKShare's parameter value."""
@@ -43,7 +57,7 @@ def market_from_code(code: str) -> Market:
         return Market.SHANGHAI
     if normalized.startswith(("0", "3")):
         return Market.SHENZHEN
-    if normalized.startswith(("4", "8")):
+    if normalized.startswith(("4", "8", "9")):
         return Market.BEIJING
     raise MarketDataMappingError(f"cannot identify market for security code {normalized}")
 
@@ -51,7 +65,7 @@ def market_from_code(code: str) -> Market:
 def map_security_row(row: Mapping[str, Any]) -> Security:
     """Map one AKShare spot/list row to a Security."""
     code = _required_code(row)
-    name = _required_text(row, "名称")
+    name = _required_text(row, FIELD_NAME)
     try:
         return Security(
             security_id=SecurityId(market_from_code(code), code),
@@ -73,14 +87,14 @@ def map_daily_bar_row(
     try:
         return DailyBar(
             security_id=security_id,
-            trade_date=_required_date(row, "日期"),
-            open=_required_decimal(row, "开盘"),
-            high=_required_decimal(row, "最高"),
-            low=_required_decimal(row, "最低"),
-            close=_required_decimal(row, "收盘"),
-            previous_close=_optional_decimal(row, "昨收"),
-            volume=_required_int(row, "成交量"),
-            turnover=_required_decimal(row, "成交额"),
+            trade_date=_required_date(row, FIELD_DATE),
+            open=_required_decimal(row, FIELD_OPEN),
+            high=_required_decimal(row, FIELD_HIGH),
+            low=_required_decimal(row, FIELD_LOW),
+            close=_required_decimal(row, FIELD_CLOSE),
+            previous_close=_optional_decimal(row, FIELD_PREVIOUS_CLOSE),
+            volume=_required_int(row, FIELD_VOLUME),
+            turnover=_required_decimal(row, FIELD_TURNOVER),
             adjustment=adjustment,
             source=DataSource.AKSHARE,
             observed_at=observed_at,
@@ -100,10 +114,10 @@ def map_market_snapshot_row(
     try:
         return MarketSnapshot(
             security_id=security_id,
-            last_price=_required_decimal(row, "最新价"),
-            change_percent=_optional_decimal(row, "涨跌幅"),
-            volume=_required_int(row, "成交量"),
-            turnover=_required_decimal(row, "成交额"),
+            last_price=_required_decimal(row, FIELD_LATEST_PRICE),
+            change_percent=_optional_decimal(row, FIELD_CHANGE_PERCENT),
+            volume=_required_int(row, FIELD_VOLUME),
+            turnover=_required_decimal(row, FIELD_TURNOVER),
             source=DataSource.AKSHARE,
             observed_at=observed_at,
         )
@@ -138,11 +152,11 @@ def _required_text(row: Mapping[str, Any], field_name: str) -> str:
 
 
 def _required_code(row: Mapping[str, Any]) -> str:
-    if "代码" in row:
-        return _normalize_code(_required_value(row, "代码"))
-    if "证券代码" in row:
-        return _normalize_code(_required_value(row, "证券代码"))
-    raise MarketDataMappingError("missing required AKShare field: 代码")
+    if FIELD_CODE in row:
+        return _normalize_code(_required_value(row, FIELD_CODE))
+    if FIELD_SECURITY_CODE in row:
+        return _normalize_code(_required_value(row, FIELD_SECURITY_CODE))
+    raise MarketDataMappingError(f"missing required AKShare field: {FIELD_CODE}")
 
 
 def _normalize_code(value: object) -> str:
