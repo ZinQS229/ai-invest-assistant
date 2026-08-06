@@ -82,6 +82,30 @@ ai-invest-assistant/
 
 ## 2. 领域模块内部结构
 
+### M1 已实现结构
+
+Milestone M1 以少量按职责划分的文件建立领域层，不提前创建领域服务、仓储或端口：
+
+```text
+src/ai_invest_assistant/domain/
+├── __init__.py          # 稳定公开领域 API
+├── common.py            # 枚举、精确数值与时间等通用校验
+├── errors.py            # 统一领域异常
+├── security.py          # 证券标识与证券主数据
+├── market_data.py       # 日线与市场快照
+└── research.py          # 证据、分析结论与条件式研究计划
+
+tests/domain/
+├── test_common.py
+├── test_security.py
+├── test_market_data.py
+└── test_research.py
+```
+
+这些领域对象仅使用 Python 标准库，核心金融数值使用 `Decimal`，并通过冻结、带 slots 的
+dataclass 及构造时不变量校验提供稳定边界。适配器、持久化、指标、筛选和 AI 编排仍属于
+后续里程碑。
+
 每个领域模块按实际复杂度选择以下结构，不要求机械创建空目录：
 
 ```text
@@ -214,4 +238,3 @@ Settings
 - 公共 API 需类型标注和简明 Docstring；
 - 提交应保持单一目的，同时包含相应测试与文档；
 - 架构边界或技术方向变更通过 `docs/adr/` 记录决策、替代方案和影响。
-
