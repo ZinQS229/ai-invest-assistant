@@ -1,1 +1,1 @@
-"""External provider adapters."""
+"""External provider and persistence adapters."""
