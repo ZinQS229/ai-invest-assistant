@@ -36,7 +36,6 @@ class SqliteDailyBarRepository(DailyBarRepository):
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
         self._connection.row_factory = sqlite3.Row
-        self._initialize_schema()
 
     def save(self, bars: tuple[DailyBar, ...]) -> None:
         """Persist bars using the repository unique key as an upsert key."""
@@ -127,29 +126,6 @@ class SqliteDailyBarRepository(DailyBarRepository):
         if value is None:
             return None
         return date.fromisoformat(value)
-
-    def _initialize_schema(self) -> None:
-        with self._connection:
-            self._connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS daily_bars (
-                    market TEXT NOT NULL,
-                    code TEXT NOT NULL,
-                    trade_date TEXT NOT NULL,
-                    open TEXT NOT NULL,
-                    high TEXT NOT NULL,
-                    low TEXT NOT NULL,
-                    close TEXT NOT NULL,
-                    previous_close TEXT,
-                    volume INTEGER NOT NULL,
-                    turnover TEXT NOT NULL,
-                    adjustment TEXT NOT NULL,
-                    source TEXT NOT NULL,
-                    observed_at TEXT NOT NULL,
-                    PRIMARY KEY (market, code, trade_date, adjustment)
-                )
-                """
-            )
 
 
 def _bar_to_row(bar: DailyBar) -> DailyBarRow:

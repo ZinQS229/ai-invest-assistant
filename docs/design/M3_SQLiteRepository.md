@@ -12,7 +12,9 @@ SqliteDailyBarRepository
 SQLite
 ```
 
-Repository 只负责 `DailyBar` 的保存、区间查询和最新交易日查询，不承担指标、筛选、AI、缓存、调度、自动交易或复杂事务优化。所有数据通过领域对象进出，不暴露 SQL、Row、dict 或 SQLite 连接细节。
+Repository 只负责 `DailyBar` 的保存、区间查询和最新交易日查询，不承担数据库生命周期、指标、筛选、AI、缓存、调度、自动交易或复杂事务优化。所有数据通过领域对象进出，不暴露 SQL、Row、dict 或 SQLite 连接细节。
+
+`SqliteDailyBarRepository` 接收外部注入的 `sqlite3.Connection`，不自行创建连接。Schema 初始化由 `SqliteSchemaInitializer` 负责，便于后续替换为迁移工具或其他数据库实现，Repository 永远只负责持久化 SQL。
 
 ## Schema
 

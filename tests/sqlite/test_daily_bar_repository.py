@@ -4,7 +4,7 @@ import sqlite3
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from ai_invest_assistant.adapters.sqlite import SqliteDailyBarRepository
+from ai_invest_assistant.adapters.sqlite import SqliteDailyBarRepository, SqliteSchemaInitializer
 from ai_invest_assistant.domain import Adjustment, DailyBar, DataSource, Market, SecurityId
 
 SECURITY_ID = SecurityId(Market.SHANGHAI, "600519")
@@ -31,6 +31,7 @@ def make_bar(**changes: object) -> DailyBar:
 
 def make_repository() -> tuple[sqlite3.Connection, SqliteDailyBarRepository]:
     connection = sqlite3.connect(":memory:")
+    SqliteSchemaInitializer().initialize(connection)
     return connection, SqliteDailyBarRepository(connection)
 
 
@@ -41,6 +42,18 @@ def test_save_and_find_round_trips_daily_bar() -> None:
     repository.save((bar,))
 
     assert repository.find(SECURITY_ID, date(2026, 8, 5), date(2026, 8, 5)) == (bar,)
+
+
+def test_repository_does_not_initialize_schema() -> None:
+    connection = sqlite3.connect(":memory:")
+    repository = SqliteDailyBarRepository(connection)
+
+    try:
+        repository.save((make_bar(),))
+    except sqlite3.OperationalError as exc:
+        assert "no such table" in str(exc)
+    else:
+        raise AssertionError("repository unexpectedly initialized schema")
 
 
 def test_find_returns_empty_tuple_when_no_rows_match() -> None:
