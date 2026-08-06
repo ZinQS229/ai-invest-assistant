@@ -2,7 +2,7 @@
 
 from ai_invest_assistant.domain import DailyBar, SecurityId
 
-SUPPORTED_MOVING_AVERAGE_WINDOWS = (5, 10, 20, 30, 60, 120, 250)
+COMMON_MOVING_AVERAGE_WINDOWS = (5, 10, 20, 30, 60, 120, 250)
 
 
 def require_valid_bars(bars: tuple[DailyBar, ...]) -> SecurityId:
@@ -31,9 +31,9 @@ def require_valid_bars(bars: tuple[DailyBar, ...]) -> SecurityId:
     return security_id
 
 
-def require_supported_window(window: int) -> None:
-    """Validate moving-average window support."""
+def require_positive_integer_window(window: int) -> None:
+    """Validate moving-average window shape without limiting presets."""
     if not isinstance(window, int) or isinstance(window, bool):
         raise ValueError("window must be an integer")
-    if window not in SUPPORTED_MOVING_AVERAGE_WINDOWS:
-        raise ValueError(f"unsupported moving average window: {window}")
+    if window <= 0:
+        raise ValueError("window must be greater than 0")

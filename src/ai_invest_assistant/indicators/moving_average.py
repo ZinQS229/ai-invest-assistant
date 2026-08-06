@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from ai_invest_assistant.domain import DailyBar
 
-from .common import require_supported_window, require_valid_bars
+from .common import require_positive_integer_window, require_valid_bars
 from .result import IndicatorResult, IndicatorValue
 
 
@@ -16,7 +16,7 @@ class SimpleMovingAverage:
     window: int
 
     def __post_init__(self) -> None:
-        require_supported_window(self.window)
+        require_positive_integer_window(self.window)
 
     def calculate(self, bars: tuple[DailyBar, ...]) -> IndicatorResult:
         """Calculate SMA values aligned with input bars."""
@@ -48,7 +48,7 @@ class ExponentialMovingAverage:
     window: int
 
     def __post_init__(self) -> None:
-        require_supported_window(self.window)
+        require_positive_integer_window(self.window)
 
     def calculate(self, bars: tuple[DailyBar, ...]) -> IndicatorResult:
         """Calculate EMA values aligned with input bars."""

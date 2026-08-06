@@ -14,7 +14,7 @@ from ai_invest_assistant.domain import (
     SecurityId,
 )
 from ai_invest_assistant.indicators import ExponentialMovingAverage, Indicator, SimpleMovingAverage
-from ai_invest_assistant.indicators.common import SUPPORTED_MOVING_AVERAGE_WINDOWS
+from ai_invest_assistant.indicators.common import COMMON_MOVING_AVERAGE_WINDOWS
 
 SECURITY_ID = SecurityId(Market.SHANGHAI, "600519")
 OTHER_SECURITY_ID = SecurityId(Market.SHENZHEN, "000001")
@@ -101,24 +101,43 @@ def test_indicators_reject_mixed_security_ids(indicator: Indicator) -> None:
         indicator.calculate(mixed_bars)
 
 
-@pytest.mark.parametrize("window", SUPPORTED_MOVING_AVERAGE_WINDOWS)
-def test_simple_moving_average_accepts_supported_windows(window: int) -> None:
+@pytest.mark.parametrize("window", COMMON_MOVING_AVERAGE_WINDOWS)
+def test_simple_moving_average_accepts_common_preset_windows(window: int) -> None:
     assert SimpleMovingAverage(window).window == window
 
 
-@pytest.mark.parametrize("window", SUPPORTED_MOVING_AVERAGE_WINDOWS)
-def test_exponential_moving_average_accepts_supported_windows(window: int) -> None:
+@pytest.mark.parametrize("window", COMMON_MOVING_AVERAGE_WINDOWS)
+def test_exponential_moving_average_accepts_common_preset_windows(window: int) -> None:
     assert ExponentialMovingAverage(window).window == window
 
 
 @pytest.mark.parametrize("indicator_type", [SimpleMovingAverage, ExponentialMovingAverage])
-@pytest.mark.parametrize("window", [0, 1, 4, 6, 251])
-def test_moving_averages_reject_unsupported_windows(
+@pytest.mark.parametrize("window", [1, 9, 12, 26, 50])
+def test_moving_averages_accept_arbitrary_positive_integer_windows(
     indicator_type: type[SimpleMovingAverage] | type[ExponentialMovingAverage],
     window: int,
 ) -> None:
-    with pytest.raises(ValueError, match="unsupported"):
+    assert indicator_type(window).window == window
+
+
+@pytest.mark.parametrize("indicator_type", [SimpleMovingAverage, ExponentialMovingAverage])
+@pytest.mark.parametrize("window", [0, -1, -10])
+def test_moving_averages_reject_non_positive_windows(
+    indicator_type: type[SimpleMovingAverage] | type[ExponentialMovingAverage],
+    window: int,
+) -> None:
+    with pytest.raises(ValueError, match="greater than 0"):
         indicator_type(window)
+
+
+@pytest.mark.parametrize("indicator_type", [SimpleMovingAverage, ExponentialMovingAverage])
+@pytest.mark.parametrize("window", [True, False, Decimal("5"), "5"])
+def test_moving_averages_reject_non_integer_windows(
+    indicator_type: type[SimpleMovingAverage] | type[ExponentialMovingAverage],
+    window: object,
+) -> None:
+    with pytest.raises(ValueError, match="integer"):
+        indicator_type(window)  # type: ignore[arg-type]
 
 
 def test_simple_moving_average_returns_none_until_window_is_available() -> None:
