@@ -57,6 +57,8 @@ class Evidence:
         if self.published_at is not None:
             _require_aware_datetime(self.published_at, "published_at")
         _require_aware_datetime(self.observed_at, "observed_at")
+        if self.published_at is not None and self.published_at > self.observed_at:
+            raise DomainError("published_at cannot be later than observed_at")
 
 
 @dataclass(frozen=True, slots=True)

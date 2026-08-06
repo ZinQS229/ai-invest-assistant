@@ -61,6 +61,8 @@ class DailyBar:
         if not isinstance(self.source, DataSource):
             raise DomainError("source must be a DataSource")
         _require_aware_datetime(self.observed_at, "observed_at")
+        if self.observed_at.date() < self.trade_date:
+            raise DomainError("observed_at date cannot be earlier than trade_date")
 
     @property
     def change(self) -> Decimal | None:

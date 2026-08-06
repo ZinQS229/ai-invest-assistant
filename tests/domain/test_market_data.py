@@ -86,6 +86,17 @@ def test_daily_bar_rejects_naive_observation_time() -> None:
         make_daily_bar(observed_at=datetime(2026, 8, 6, 10, 30))
 
 
+def test_daily_bar_accepts_observation_on_trade_date() -> None:
+    observed_at = datetime(2026, 8, 5, 23, 59, tzinfo=UTC)
+
+    assert make_daily_bar(observed_at=observed_at).observed_at == observed_at
+
+
+def test_daily_bar_rejects_observation_before_trade_date() -> None:
+    with pytest.raises(DomainError, match="earlier than trade_date"):
+        make_daily_bar(observed_at=datetime(2026, 8, 4, 23, 59, tzinfo=UTC))
+
+
 def test_daily_bar_is_immutable() -> None:
     bar = make_daily_bar()
 

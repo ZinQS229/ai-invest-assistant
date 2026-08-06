@@ -86,6 +86,19 @@ def test_evidence_rejects_naive_datetime(field_name: str) -> None:
         make_evidence(**{field_name: datetime(2026, 8, 6, 10, 30)})
 
 
+def test_evidence_accepts_publication_before_observation() -> None:
+    published_at = datetime(2026, 8, 5, 10, 30, tzinfo=UTC)
+
+    assert make_evidence(published_at=published_at).published_at == published_at
+
+
+def test_evidence_rejects_publication_after_observation() -> None:
+    published_at = datetime(2026, 8, 6, 10, 31, tzinfo=UTC)
+
+    with pytest.raises(DomainError, match="later than observed_at"):
+        make_evidence(published_at=published_at)
+
+
 def test_analysis_conclusion_accepts_valid_values() -> None:
     conclusion = make_conclusion()
 
