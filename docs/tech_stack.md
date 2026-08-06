@@ -117,3 +117,13 @@ CI 还应执行依赖漏洞、迁移和集成测试。核心领域与应用服�
 - 数据库只通过迁移脚本变更；
 - Prompt、筛选策略、指标算法和 Provider 映射均独立版本化；
 - 破坏性端口变更必须有 ADR、迁移说明和弃用周期。
+
+## 8. M2 AKShare 使用限制
+
+运行时依赖新增 `akshare`，用于 A 股证券列表、实时行情快照和历史日线数据获取。AKShare 只允许在 `adapters/akshare` 内部通过 `AkshareClient` 使用；领域层、端口层和未来应用层不得直接导入 AKShare、pandas 或中文供应商字段。
+
+pandas DataFrame 是 AKShare SDK 的内部返回形式，只能在适配器内部转换为领域对象。公共端口统一返回 `Security`、`DailyBar`、`MarketSnapshot`，金融数值使用 `Decimal`。
+
+AKShare 上游接口、字段名和数据质量可能变化。本项目的单元测试不依赖真实网络，只验证固定字段映射、异常转换和边界行为。进入生产研究前必须进行数据完整性、停牌、复权、成交额单位、交易日一致性等质量校验；M2 不承诺商业级实时行情可用性。
+
+M2 未引入 SQLAlchemy、FastAPI、OpenAI SDK、LangChain、Pydantic、缓存、重试框架、调度器或自动交易 SDK。
