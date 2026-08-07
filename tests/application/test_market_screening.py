@@ -72,6 +72,53 @@ class FakeMarketDataProvider:
         raise NotImplementedError("not used by market screening tests")
 
 
+class FakeBatchMarketDataProvider(FakeMarketDataProvider):
+    def __init__(
+        self,
+        securities: tuple[Security, ...],
+        bars_by_code: dict[str, tuple[DailyBar, ...]],
+    ) -> None:
+        super().__init__(securities, bars_by_code)
+        self.batch_calls: list[tuple[tuple[str, ...], date, date, Adjustment]] = []
+
+    def get_daily_bars_batch(
+        self,
+        security_ids: tuple[SecurityId, ...],
+        start_date: date,
+        end_date: date,
+        adjustment: Adjustment = Adjustment.NONE,
+    ) -> dict[SecurityId, tuple[DailyBar, ...]]:
+        self.batch_calls.append(
+            (
+                tuple(security_id.code for security_id in security_ids),
+                start_date,
+                end_date,
+                adjustment,
+            )
+        )
+        return {
+            security_id: tuple(
+                bar
+                for bar in self.bars_by_code[security_id.code]
+                if start_date <= bar.trade_date <= end_date
+            )
+            for security_id in security_ids
+        }
+
+
+class SplittingBatchMarketDataProvider(FakeBatchMarketDataProvider):
+    def get_daily_bars_batch(
+        self,
+        security_ids: tuple[SecurityId, ...],
+        start_date: date,
+        end_date: date,
+        adjustment: Adjustment = Adjustment.NONE,
+    ) -> dict[SecurityId, tuple[DailyBar, ...]]:
+        if len(security_ids) > 2:
+            raise RuntimeError("batch too large")
+        return super().get_daily_bars_batch(security_ids, start_date, end_date, adjustment)
+
+
 class CountingIndicator:
     def __init__(self, name: str, values: tuple[Decimal | None, ...]) -> None:
         self.name = name
@@ -189,6 +236,8 @@ def test_config_uses_history_days_for_effective_start(tmp_path: Path) -> None:
         {"security_limit": True},
         {"workers": 0},
         {"workers": False},
+        {"batch_size": 0},
+        {"batch_size": True},
     ],
 )
 def test_config_rejects_invalid_values(tmp_path: Path, changes: dict[str, object]) -> None:
@@ -420,6 +469,45 @@ def test_runner_supports_parallel_workers(tmp_path: Path) -> None:
     assert summary.processed == 3
     assert summary.failed == 0
     assert len(summary.candidates) == 3
+
+
+def test_runner_uses_batch_daily_bars_when_provider_supports_it(tmp_path: Path) -> None:
+    securities = tuple(make_security(f"60000{index}") for index in range(1, 5))
+    provider = FakeBatchMarketDataProvider(
+        securities,
+        {security.security_id.code: make_bars(security) for security in securities},
+    )
+
+    summary = make_runner(provider, make_repository()).run(
+        make_config(tmp_path, workers=2, batch_size=2)
+    )
+
+    assert summary.processed == 4
+    assert summary.failed == 0
+    assert provider.daily_calls == []
+    assert [call[0] for call in provider.batch_calls] == [
+        ("600001", "600002"),
+        ("600003", "600004"),
+    ]
+
+
+def test_runner_splits_failed_batches(tmp_path: Path) -> None:
+    securities = tuple(make_security(f"60000{index}") for index in range(1, 5))
+    provider = SplittingBatchMarketDataProvider(
+        securities,
+        {security.security_id.code: make_bars(security) for security in securities},
+    )
+
+    summary = make_runner(provider, make_repository()).run(
+        make_config(tmp_path, workers=2, batch_size=4)
+    )
+
+    assert summary.processed == 4
+    assert summary.failed == 0
+    assert [call[0] for call in provider.batch_calls] == [
+        ("600001", "600002"),
+        ("600003", "600004"),
+    ]
 
 
 def test_runner_reports_progress(tmp_path: Path) -> None:

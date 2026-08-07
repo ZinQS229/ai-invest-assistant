@@ -67,6 +67,7 @@ class MarketScreeningConfig:
     output_path: Path
     security_limit: int | None = None
     workers: int = 1
+    batch_size: int = 1
 
     def __post_init__(self) -> None:
         if not isinstance(self.start_date, date) or isinstance(self.start_date, datetime):
@@ -104,6 +105,10 @@ class MarketScreeningConfig:
             raise ValueError("workers must be an integer")
         if self.workers <= 0:
             raise ValueError("workers must be greater than 0")
+        if not isinstance(self.batch_size, int) or isinstance(self.batch_size, bool):
+            raise ValueError("batch_size must be an integer")
+        if self.batch_size <= 0:
+            raise ValueError("batch_size must be greater than 0")
 
     @property
     def effective_start_date(self) -> date:
@@ -241,6 +246,8 @@ class MarketScreeningRunner:
                 self._process_security_outcome(security, config, index, len(securities))
                 for index, security in enumerate(securities, start=1)
             )
+        if _supports_batch_daily_bars(self._market_data_provider) and config.batch_size > 1:
+            return self._process_securities_with_batch(securities, config)
         outcomes: list[_SecurityOutcome] = []
         completed = 0
         with ThreadPoolExecutor(max_workers=config.workers) as executor:
@@ -253,6 +260,105 @@ class MarketScreeningRunner:
                 outcome = future.result()
                 outcomes.append(outcome)
                 self._emit_progress(completed, len(securities), outcome.security_id)
+        return tuple(outcomes)
+
+    def _process_securities_with_batch(
+        self,
+        securities: tuple[Security, ...],
+        config: MarketScreeningConfig,
+    ) -> tuple["_SecurityOutcome", ...]:
+        outcomes: list[_SecurityOutcome] = []
+        completed = 0
+        total = len(securities)
+        for batch in _chunks(securities, config.batch_size):
+            batch_outcomes = self._process_security_batch(batch, config)
+            outcomes.extend(batch_outcomes)
+            for outcome in batch_outcomes:
+                completed += 1
+                self._emit_progress(completed, total, outcome.security_id)
+        return tuple(outcomes)
+
+    def _process_security_batch(
+        self,
+        securities: tuple[Security, ...],
+        config: MarketScreeningConfig,
+    ) -> tuple["_SecurityOutcome", ...]:
+        try:
+            bars_by_security = self._market_data_provider.get_daily_bars_batch(  # type: ignore[attr-defined]
+                tuple(security.security_id for security in securities),
+                config.effective_start_date,
+                config.end_date,
+                config.adjustment,
+            )
+        except Exception as exc:
+            if len(securities) > 1:
+                midpoint = len(securities) // 2
+                return (
+                    *self._process_security_batch(securities[:midpoint], config),
+                    *self._process_security_batch(securities[midpoint:], config),
+                )
+            return tuple(
+                _SecurityOutcome(
+                    security_id=str(security.security_id),
+                    candidate=None,
+                    error=MarketScreeningError(
+                        security_id=str(security.security_id),
+                        stage="fetch_daily_bars",
+                        message=str(exc),
+                    ),
+                    skip=None,
+                )
+                for security in securities
+            )
+        outcomes: list[_SecurityOutcome] = []
+        securities_with_bars: list[Security] = []
+        bars_to_save: list[DailyBar] = []
+        for security in securities:
+            bars = bars_by_security.get(security.security_id, ())
+            if not bars:
+                outcomes.append(
+                    _SecurityOutcome(
+                        security_id=str(security.security_id),
+                        candidate=None,
+                        error=None,
+                        skip=MarketScreeningSkip(
+                            security_id=str(security.security_id),
+                            stage="fetch_daily_bars",
+                            message="no daily bars returned by market data provider",
+                        ),
+                    )
+                )
+                continue
+            securities_with_bars.append(security)
+            bars_to_save.extend(bars)
+        if bars_to_save:
+            try:
+                with self._repository_lock:
+                    self._daily_bar_repository.save(tuple(bars_to_save))
+            except Exception as exc:
+                outcomes.extend(
+                    _SecurityOutcome(
+                        security_id=str(security.security_id),
+                        candidate=None,
+                        error=MarketScreeningError(
+                            security_id=str(security.security_id),
+                            stage="save_bars",
+                            message=str(exc),
+                        ),
+                        skip=None,
+                    )
+                    for security in securities_with_bars
+                )
+                return tuple(outcomes)
+        outcomes.extend(
+            self._process_security_outcome_from_bars(
+                security,
+                bars_by_security.get(security.security_id, ()),
+                config,
+                persist_bars=False,
+            )
+            for security in securities_with_bars
+        )
         return tuple(outcomes)
 
     def _process_security_outcome(
@@ -308,6 +414,116 @@ class MarketScreeningRunner:
             self._emit_progress(completed, total, outcome.security_id)
         return outcome
 
+    def _process_security_outcome_from_bars(
+        self,
+        security: Security,
+        bars: tuple[DailyBar, ...],
+        config: MarketScreeningConfig,
+        *,
+        persist_bars: bool = True,
+    ) -> "_SecurityOutcome":
+        try:
+            candidate = self._process_security_with_bars(
+                security,
+                bars,
+                config,
+                persist_bars=persist_bars,
+            )
+        except _SecuritySkipped as exc:
+            return _SecurityOutcome(
+                security_id=str(security.security_id),
+                candidate=None,
+                error=None,
+                skip=MarketScreeningSkip(
+                    security_id=str(security.security_id),
+                    stage=exc.stage,
+                    message=exc.message,
+                ),
+            )
+        except _SecurityProcessingError as exc:
+            return _SecurityOutcome(
+                security_id=str(security.security_id),
+                candidate=None,
+                error=MarketScreeningError(
+                    security_id=str(security.security_id),
+                    stage=exc.stage,
+                    message=exc.message,
+                ),
+                skip=None,
+            )
+        except Exception as exc:
+            return _SecurityOutcome(
+                security_id=str(security.security_id),
+                candidate=None,
+                error=MarketScreeningError(
+                    security_id=str(security.security_id),
+                    stage="security",
+                    message=str(exc),
+                ),
+                skip=None,
+            )
+        return _SecurityOutcome(
+            security_id=str(security.security_id),
+            candidate=candidate,
+            error=None,
+            skip=None,
+        )
+
+    def _process_security_outcome_from_repository(
+        self,
+        security: Security,
+        config: MarketScreeningConfig,
+    ) -> "_SecurityOutcome":
+        try:
+            stored_bars = _run_security_stage(
+                "load_bars",
+                lambda: self._daily_bar_repository.find(
+                    security.security_id,
+                    config.effective_start_date,
+                    config.end_date,
+                ),
+            )
+            candidate = self._screen_security_with_bars(security, stored_bars, config)
+        except _SecuritySkipped as exc:
+            return _SecurityOutcome(
+                security_id=str(security.security_id),
+                candidate=None,
+                error=None,
+                skip=MarketScreeningSkip(
+                    security_id=str(security.security_id),
+                    stage=exc.stage,
+                    message=exc.message,
+                ),
+            )
+        except _SecurityProcessingError as exc:
+            return _SecurityOutcome(
+                security_id=str(security.security_id),
+                candidate=None,
+                error=MarketScreeningError(
+                    security_id=str(security.security_id),
+                    stage=exc.stage,
+                    message=exc.message,
+                ),
+                skip=None,
+            )
+        except Exception as exc:
+            return _SecurityOutcome(
+                security_id=str(security.security_id),
+                candidate=None,
+                error=MarketScreeningError(
+                    security_id=str(security.security_id),
+                    stage="security",
+                    message=str(exc),
+                ),
+                skip=None,
+            )
+        return _SecurityOutcome(
+            security_id=str(security.security_id),
+            candidate=candidate,
+            error=None,
+            skip=None,
+        )
+
     def _process_security(
         self,
         security: Security,
@@ -322,21 +538,47 @@ class MarketScreeningRunner:
                 config.adjustment,
             ),
         )
+        return self._process_security_with_bars(security, bars, config, persist_bars=True)
+
+    def _process_security_with_bars(
+        self,
+        security: Security,
+        bars: tuple[DailyBar, ...],
+        config: MarketScreeningConfig,
+        *,
+        persist_bars: bool,
+    ) -> MarketCandidate | None:
         if not bars:
             raise _SecuritySkipped(
                 stage="fetch_daily_bars",
                 message="no daily bars returned by market data provider",
             )
-        with self._repository_lock:
-            _run_security_stage("save_bars", lambda: self._daily_bar_repository.save(bars))
-            stored_bars = _run_security_stage(
-                "load_bars",
-                lambda: self._daily_bar_repository.find(
-                    security.security_id,
-                    config.effective_start_date,
-                    config.end_date,
-                ),
+        if persist_bars:
+            with self._repository_lock:
+                _run_security_stage("save_bars", lambda: self._daily_bar_repository.save(bars))
+                stored_bars = _run_security_stage(
+                    "load_bars",
+                    lambda: self._daily_bar_repository.find(
+                        security.security_id,
+                        config.effective_start_date,
+                        config.end_date,
+                    ),
+                )
+        else:
+            stored_bars = bars
+        if not stored_bars:
+            raise _SecuritySkipped(
+                stage="load_bars",
+                message="no daily bars available after repository read",
             )
+        return self._screen_security_with_bars(security, stored_bars, config)
+
+    def _screen_security_with_bars(
+        self,
+        security: Security,
+        stored_bars: tuple[DailyBar, ...],
+        config: MarketScreeningConfig,
+    ) -> MarketCandidate | None:
         if not stored_bars:
             raise _SecuritySkipped(
                 stage="load_bars",
@@ -473,3 +715,11 @@ def _aware_now(now_provider: Callable[[], datetime]) -> datetime:
 
 def _rule_label(rule_name: str) -> str:
     return RULE_LABELS.get(rule_name, rule_name)
+
+
+def _chunks(values: tuple[Security, ...], chunk_size: int) -> tuple[tuple[Security, ...], ...]:
+    return tuple(values[index : index + chunk_size] for index in range(0, len(values), chunk_size))
+
+
+def _supports_batch_daily_bars(provider: MarketDataProvider) -> bool:
+    return callable(getattr(provider, "get_daily_bars_batch", None))

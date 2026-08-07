@@ -127,3 +127,11 @@ pandas DataFrame 是 AKShare SDK 的内部返回形式，只能在适配器内�
 AKShare 上游接口、字段名和数据质量可能变化。本项目的单元测试不依赖真实网络，只验证固定字段映射、异常转换和边界行为。进入生产研究前必须进行数据完整性、停牌、复权、成交额单位、交易日一致性等质量校验；M2 不承诺商业级实时行情可用性。
 
 M2 未引入 SQLAlchemy、FastAPI、OpenAI SDK、LangChain、Pydantic、缓存、重试框架、调度器或自动交易 SDK。
+
+## 9. TdxQuant 使用限制
+
+TdxQuant 作为可替换行情 Adapter 接入 `MarketDataProvider`，用于在本机已安装并登录通达信客户端、且已下载盘后数据时获取历史 K 线和快照。官方帮助文档说明 `PYPlugins/user/tqcenter.py` 是主要数据支撑文件，策略连接通达信客户端必须调用 `tq.initialize(__file__)`；这些初始化细节只允许存在于 `adapters/tdxquant` 内部，不得泄漏到领域层、端口层或应用层。
+
+CLI 通过 `--market-data-source tdxquant` 切换数据源，通过 `--tdx-install-path` 指定通达信安装根目录；也可以设置 `AI_INVEST_TDX_PATH`。官方帮助文档说明 K 线开高低收单位为元、成交量单位为量的最小单位、成交额单位为万元，当前 CLI 默认按“万元”换算为元，可用 `--tdx-amount-unit yuan` 改为按元解释。TdxQuant 历史日线支持批量拉取，当前 CLI 用 `--tdx-batch-size` 控制每批证券数量，默认 `100`。生产研究前必须校验成交额单位、复权方式、停牌数据、交易日覆盖和盘后数据下载完整性。
+
+单元测试不依赖真实通达信客户端，不启动本地终端，不调用真实 `tqcenter`。本项目仍不接入通达信交易能力，也不实现自动下单。

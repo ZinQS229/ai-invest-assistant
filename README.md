@@ -85,6 +85,12 @@ ai-invest-screen --limit 5 --top-n 5 --output output/screening_sample.csv
 ai-invest-screen --limit 100 --top-n 50 --minimum-score 0 --workers 4 --output output/screening_100.csv
 ```
 
+已安装通达信 TdxQuant 并下载盘后数据时，可以切换到 TdxQuant 获取历史日线。`--tdx-install-path` 指向通达信安装根目录，成交额默认按“万元”换算为元：
+
+```bash
+ai-invest-screen --market-data-source tdxquant --tdx-install-path D:\new_tdx64 --limit 100 --top-n 50 --minimum-score 0 --workers 4 --tdx-batch-size 100 --output output/screening_tdx.csv
+```
+
 未指定 `--start-date` 时，CLI 会按 `--end-date` 和 `--history-days` 自动回看历史区间。单只证券没有日线数据时会被跳过并打印跳过明细，不会计为任务失败。
 
 如果证券列表接口不可用，也可以跳过全市场列表，直接指定少量股票测试历史日线和筛选流程：

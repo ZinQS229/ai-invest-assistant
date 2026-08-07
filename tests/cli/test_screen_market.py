@@ -69,6 +69,20 @@ class FailingCliProvider(FakeCliProvider):
         raise RuntimeError("provider failed")
 
 
+class FakeTdxCliProvider(FakeCliProvider):
+    created_with: dict[str, object] = {}
+
+    def __init__(self, **kwargs: object) -> None:
+        super().__init__()
+        self.created_with = kwargs
+        FakeTdxCliProvider.created_with = kwargs
+
+
+class FakeTdxClient:
+    def __init__(self, **kwargs: object) -> None:
+        self.kwargs = kwargs
+
+
 def test_cli_returns_parameter_error_for_invalid_date(tmp_path: Path) -> None:
     exit_code = screen_market.main(
         [
@@ -158,6 +172,66 @@ def test_cli_accepts_workers_argument(
     )
 
     assert exit_code == 0
+
+
+def test_cli_accepts_tdxquant_market_data_source(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(screen_market, "TdxQuantClient", FakeTdxClient)
+    monkeypatch.setattr(screen_market, "TdxQuantMarketDataProvider", FakeTdxCliProvider)
+
+    exit_code = screen_market.main(
+        [
+            "--start-date",
+            "2026-01-01",
+            "--end-date",
+            "2026-03-31",
+            "--market-data-source",
+            "tdxquant",
+            "--symbols",
+            "600001.SH",
+            "--tdx-install-path",
+            "D:\\new_tdx",
+            "--tdx-amount-unit",
+            "yuan",
+            "--tdx-batch-size",
+            "50",
+            "--output",
+            str(tmp_path / "screening.csv"),
+            "--database",
+            str(tmp_path / "market_data.sqlite"),
+        ]
+    )
+
+    assert exit_code == 0
+    assert FakeTdxCliProvider.created_with["amount_multiplier"] == Decimal("1")
+
+
+def test_cli_uses_tdx_batch_size_only_for_tdxquant(tmp_path: Path) -> None:
+    tdx_args = screen_market._build_parser().parse_args(
+        [
+            "--market-data-source",
+            "tdxquant",
+            "--tdx-batch-size",
+            "50",
+            "--output",
+            str(tmp_path / "tdx.csv"),
+        ]
+    )
+    akshare_args = screen_market._build_parser().parse_args(
+        [
+            "--market-data-source",
+            "akshare",
+            "--tdx-batch-size",
+            "50",
+            "--output",
+            str(tmp_path / "akshare.csv"),
+        ]
+    )
+
+    assert screen_market._config_from_args(tdx_args).batch_size == 50
+    assert screen_market._config_from_args(akshare_args).batch_size == 1
 
 
 def test_cli_defaults_start_date_from_history_days(tmp_path: Path) -> None:

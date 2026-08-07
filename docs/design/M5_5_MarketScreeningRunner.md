@@ -18,6 +18,16 @@ MarketScreeningResult
 CSV / 控制台
 ```
 
+行情端口默认使用 AKShare Adapter。安装并启动支持 TdxQuant 的通达信客户端，且已下载盘后数据时，CLI 可以切换为 TdxQuant Adapter 获取历史日线：
+
+```bash
+ai-invest-screen --market-data-source tdxquant --tdx-install-path D:\new_tdx64 --limit 100 --top-n 50 --minimum-score 0 --workers 4 --tdx-batch-size 100 --output output/screening_tdx.csv
+```
+
+TdxQuant Adapter 仍只暴露 `MarketDataProvider`，不会把 `tqcenter`、原始 DataFrame、字段字典或通达信 DLL 细节泄漏到应用层。全市场模式下证券列表仍由现有列表端口提供；指定 `--symbols` 时直接使用用户给定证券清单。官方文档说明 `tq.initialize(__file__)` 是连接通达信客户端的初始化步骤，`get_market_data` 返回 `dict[field, DataFrame]`，K 线开高低收单位为元，成交额单位为万元；Adapter 默认据此将 `Amount` 乘以 10000 映射为领域对象的元口径成交额。
+
+TdxQuant 历史日线支持批量拉取。CLI 的 `--tdx-batch-size` 默认值为 `100`，即每批向 `get_market_data` 传入最多 100 只证券，减少全市场扫描时的本地接口调用次数。AKShare 路径仍保持逐只请求。
+
 本阶段默认串行处理，并支持通过 `workers` 开启有限线程并发。并发只用于批量证券处理，不引入多进程、异步框架或缓存系统。SQLite Repository 的写入和读取由 Runner 串行保护，避免同一连接跨线程交叉访问。
 
 本阶段不实现 AI 分析、自动交易、Web、Agent、回测、定时任务、多进程、缓存框架或数据流。

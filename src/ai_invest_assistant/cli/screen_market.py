@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ai_invest_assistant.adapters.akshare import AkshareMarketDataProvider
 from ai_invest_assistant.adapters.sqlite import SqliteDailyBarRepository, SqliteSchemaInitializer
+from ai_invest_assistant.adapters.tdxquant import TdxQuantClient, TdxQuantMarketDataProvider
 from ai_invest_assistant.application.market_screening import (
     MarketScreeningConfig,
     MarketScreeningRunner,
@@ -48,12 +49,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         database_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(database_path, check_same_thread=False)) as connection:
             SqliteSchemaInitializer().initialize(connection)
-            market_data_provider: MarketDataProvider = AkshareMarketDataProvider()
-            if fixed_securities is not None:
-                market_data_provider = FixedSecurityMarketDataProvider(
-                    market_data_provider,
-                    fixed_securities,
-                )
+            market_data_provider = _create_market_data_provider(args, fixed_securities)
             runner = MarketScreeningRunner(
                 market_data_provider=market_data_provider,
                 daily_bar_repository=SqliteDailyBarRepository(connection),
@@ -98,6 +94,19 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--symbols", default=None)
+    parser.add_argument(
+        "--market-data-source",
+        choices=["akshare", "tdxquant"],
+        default="akshare",
+    )
+    parser.add_argument("--tdx-install-path", default=None)
+    parser.add_argument(
+        "--tdx-amount-unit",
+        choices=["wan", "yuan"],
+        default="wan",
+        help="TdxQuant Amount unit: wan means ten-thousand CNY, yuan means CNY.",
+    )
+    parser.add_argument("--tdx-batch-size", type=int, default=100)
     parser.add_argument("--output", required=True)
     parser.add_argument("--database", default="output/market_data.sqlite")
     return parser
@@ -120,6 +129,7 @@ def _config_from_args(args: argparse.Namespace) -> MarketScreeningConfig:
         output_path=Path(args.output),
         security_limit=args.limit,
         workers=args.workers,
+        batch_size=args.tdx_batch_size if args.market_data_source == "tdxquant" else 1,
     )
 
 
@@ -135,6 +145,39 @@ def _parse_decimal(value: str) -> Decimal:
         return Decimal(value)
     except InvalidOperation as exc:
         raise ValueError(f"invalid decimal: {value}") from exc
+
+
+def _create_market_data_provider(
+    args: argparse.Namespace,
+    fixed_securities: tuple[Security, ...] | None,
+) -> MarketDataProvider:
+    if args.market_data_source == "akshare":
+        akshare_provider: MarketDataProvider = AkshareMarketDataProvider()
+        if fixed_securities is None:
+            return akshare_provider
+        return FixedSecurityMarketDataProvider(akshare_provider, fixed_securities)
+    if args.market_data_source == "tdxquant":
+        securities = fixed_securities
+        if securities is None:
+            securities = AkshareMarketDataProvider().list_securities()
+        return TdxQuantMarketDataProvider(
+            client=TdxQuantClient(
+                tdx_install_path=Path(args.tdx_install_path)
+                if args.tdx_install_path is not None
+                else None
+            ),
+            securities=securities,
+            amount_multiplier=_tdx_amount_multiplier(args.tdx_amount_unit),
+        )
+    raise ValueError(f"unsupported market data source: {args.market_data_source}")
+
+
+def _tdx_amount_multiplier(unit: str) -> Decimal:
+    if unit == "wan":
+        return Decimal("10000")
+    if unit == "yuan":
+        return Decimal("1")
+    raise ValueError(f"unsupported TdxQuant amount unit: {unit}")
 
 
 def _default_start_date(end_date: date, history_days: int) -> date:

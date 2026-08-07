@@ -30,6 +30,7 @@ class DataSource(StrEnum):
     """Origin of externally observed domain data."""
 
     AKSHARE = "AKSHARE"
+    TDXQUANT = "TDXQUANT"
 
 
 @unique

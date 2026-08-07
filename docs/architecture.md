@@ -266,3 +266,5 @@ AKShare 是可替换 Adapter。`AkshareClient` 只封装原始 SDK 调用并返�
 - 第三方异常不得直接泄漏，适配器使用 `raise ... from exc` 保留原始异常链。
 
 单元测试必须离线运行，使用 Fake Client 或手工构造的 DataFrame-like 数据，不访问真实网络。生产研究前必须执行数据质量校验；当前 AKShare 适配器不提供商业级实时数据保证，也不作为自动交易依据。
+
+TdxQuant Adapter 遵守同一端口边界。它通过本机通达信 `tqcenter` 获取已下载的盘后行情数据，映射为 `DailyBar` / `MarketSnapshot`，并以 `DataSource.TDXQUANT` 标记来源。应用层和筛选器不感知 AKShare 或 TdxQuant 的差异；数据源切换只发生在 CLI/bootstrap 组合根。TdxQuant 原始字段、DataFrame-like 结构、通达信安装路径和初始化细节不得进入领域层或端口层。

@@ -269,3 +269,20 @@ tests/
 `ports.market_data.MarketDataProvider` 是应用层与未来服务唯一依赖的行情能力边界，返回 `Security`、`DailyBar`、`MarketSnapshot` 等领域对象，不返回 DataFrame、中文字段名或原始字典。`adapters.akshare` 是当前 AKShare 实现，AKShare DataFrame 只允许存在于该适配器内部和离线测试 Fake 中。
 
 M2 不包含数据库、Repository、技术指标、筛选策略、AI 分析、Web、Agent、调度、缓存、回测或自动交易。
+
+TdxQuant Adapter 位于同一 `adapters` 边界下：
+
+```text
+src/ai_invest_assistant/adapters/tdxquant/
+├── __init__.py
+├── client.py
+├── errors.py
+├── mapper.py
+└── provider.py
+
+tests/adapters/tdxquant/
+├── test_tdxquant_mapper.py
+└── test_tdxquant_provider.py
+```
+
+该目录只负责封装本机通达信 `tqcenter` 调用和字段映射；应用层仍只依赖 `MarketDataProvider`。
